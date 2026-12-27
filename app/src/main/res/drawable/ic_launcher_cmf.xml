@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Dark matte square case silhouette -->
+    <path android:fillColor="#FF141518" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#FF25282D" android:pathData="M34,20h40c10,0 14,4 14,14v40c0,10 -4,14 -14,14h-40c-10,0 -14,-4 -14,-14v-40c0,-10 4,-14 14,-14z" />
+    <!-- Iconic top-left glossy corner dial -->
+    <path android:fillColor="#FF484D55" android:pathData="M34,34m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0" />
+    <path android:fillColor="#FF0D0E10" android:pathData="M34,34m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+    <!-- Minimal earbuds silhouettes inside -->
+    <path android:fillColor="#FFE5E7EB" android:pathData="M45,56a6,6 0,1 1,0 12a3,3 0,0 1,0 12h-1a3,3 0,0 1,-3 -3v-15a6,6 0,0 1,4 -6z" />
+    <path android:fillColor="#FFE5E7EB" android:pathData="M63,56a6,6 0,1 0,0 12a3,3 0,0 0,0 12h1a3,3 0,0 0,3 -3v-15a6,6 0,0 0,-4 -6z" />
+    <!-- Status LED dot -->
+    <path android:fillColor="#FF34D399" android:pathData="M54,78m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+</vector>

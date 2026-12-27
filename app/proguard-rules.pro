@@ -1,0 +1,6 @@
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class com.cmfbuds2a.companion.shizuku.** { *; }
+-keep interface com.cmfbuds2a.companion.shizuku.** { *; }
+-keep class rikka.shizuku.** { *; }
+-keep class io.github.sceneview.** { *; }
+-keep class com.google.android.filament.** { *; }

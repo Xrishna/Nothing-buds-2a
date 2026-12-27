@@ -1,0 +1,14 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+*.keystore
+*.jks
+refs/
+.scratch_refs/
+tools/textures/*.png
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CMF Buds 2a</string>
+    <string name="tile_anc_label">Buds ANC</string>
+    <string name="tile_voip_label">VoIP Lock</string>
+    <string name="tile_connect_label">CMF Buds 2a</string>
+    <string name="chord_service_label">CMF Buds 2a ANC Volume Chord</string>
+    <string name="chord_service_desc">Lets you press Volume Up + Down together while the screen is off to cycle ANC modes on your CMF Buds 2a (B185). No screen content is ever read.</string>
+</resources>
