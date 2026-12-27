@@ -74,6 +74,7 @@ class BluetoothPrivilegedService : IBluetoothPrivilegedService.Stub() {
     }
 
     @SuppressLint("PrivateApi")
+    @Suppress("DEPRECATION")
     override fun setA2dpCodecPreference(
         macAddress: String,
         codecType: Int,

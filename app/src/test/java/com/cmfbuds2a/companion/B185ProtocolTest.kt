@@ -71,9 +71,10 @@ class B185ProtocolTest {
         assertEquals(RawSppFrame.CrcStatus.VALID_PAYLOAD, frames[0].crcStatus)
         val bat = B185PayloadDecoder.decodeBattery(frames[0].payload)
         assertNotNull(bat)
-        assertEquals(100, bat!!.left!!.percent)
-        assertEquals(100, bat.right!!.percent)
-        assertFalse(bat.left!!.isCharging)
+        val b = requireNotNull(bat)
+        assertEquals(100, b.left?.percent)
+        assertEquals(100, b.right?.percent)
+        assertFalse(b.left?.isCharging ?: true)
 
         assertEquals(B185Protocol.CMD_ANC_ACK, frames[1].commandId)
         assertEquals(RawSppFrame.CrcStatus.VALID_PAYLOAD, frames[1].crcStatus)
@@ -97,11 +98,12 @@ class B185ProtocolTest {
     fun decodesChargingFlagsAndFastPairModelId() {
         val bat = B185PayloadDecoder.decodeBattery(hexToBytes("03 02 d8 03 55 04 40"))
         assertNotNull(bat)
-        assertEquals(88, bat!!.left!!.percent)
-        assertTrue(bat.left!!.isCharging)
-        assertEquals(85, bat.right!!.percent)
-        assertFalse(bat.right!!.isCharging)
-        assertEquals(64, bat.case!!.percent)
+        val b = requireNotNull(bat)
+        assertEquals(88, b.left?.percent)
+        assertTrue(b.left?.isCharging ?: false)
+        assertEquals(85, b.right?.percent)
+        assertFalse(b.right?.isCharging ?: true)
+        assertEquals(64, b.case?.percent)
 
         assertEquals("70F8E3", B185PayloadDecoder.decodeFastPairModelId(hexToBytes("0301000370f8e3")))
     }

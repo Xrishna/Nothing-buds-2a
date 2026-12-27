@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
                     app.preferences.update { it.copy(companionAssociationId = info.id) }
                 }
                 val cdm = getSystemService(CompanionDeviceManager::class.java)
-                runCatching { cdm.startObservingDevicePresence(info.deviceMacAddress.toString()) }
+                observeCompanionPresence(cdm, info)
                 Toast.makeText(this, "Companion presence enabled!", Toast.LENGTH_SHORT).show()
             }
         }
@@ -114,6 +114,26 @@ class MainActivity : ComponentActivity() {
         permissionsLauncher.launch(perms.toTypedArray())
     }
 
+    @Suppress("DEPRECATION")
+    private fun observeCompanionPresence(cdm: CompanionDeviceManager, info: AssociationInfo) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 36) {
+                val reqClass = Class.forName("android.companion.ObservingDevicePresenceRequest\$Builder")
+                val builder = reqClass.getDeclaredConstructor().newInstance()
+                reqClass.getMethod("setAssociationId", Int::class.javaPrimitiveType).invoke(builder, info.id)
+                val req = reqClass.getMethod("build").invoke(builder)
+                val reqType = Class.forName("android.companion.ObservingDevicePresenceRequest")
+                CompanionDeviceManager::class.java
+                    .getMethod("startObservingDevicePresence", reqType)
+                    .invoke(cdm, req)
+            } else {
+                cdm.startObservingDevicePresence(info.deviceMacAddress.toString())
+            }
+        }.onFailure {
+            runCatching { cdm.startObservingDevicePresence(info.deviceMacAddress.toString()) }
+        }
+    }
+
     private fun startCompanionAssociation() {
         val cdm = getSystemService(CompanionDeviceManager::class.java) ?: return
         val filter = BluetoothDeviceFilter.Builder()
@@ -137,9 +157,7 @@ class MainActivity : ComponentActivity() {
                     lifecycleScope.launch {
                         app.preferences.update { it.copy(companionAssociationId = associationInfo.id) }
                     }
-                    runCatching {
-                        cdm.startObservingDevicePresence(associationInfo.deviceMacAddress.toString())
-                    }
+                    observeCompanionPresence(cdm, associationInfo)
                 }
 
                 override fun onFailure(error: CharSequence?) {

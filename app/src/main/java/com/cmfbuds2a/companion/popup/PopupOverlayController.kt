@@ -49,12 +49,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HeadsetOff
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NoiseControlOff
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Settings
@@ -400,8 +402,16 @@ fun BudsPopupOverlayContent(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
                         ) {
-                            val cardW = if (isLandscape) 560.dp else (config.screenWidthDp.dp - 32.dp).coerceAtMost(420.dp)
-                            val cardH = if (isLandscape) 330.dp else 540.dp
+                            val cardW = if (isLandscape) {
+                                (config.screenWidthDp * 0.56f).dp.coerceIn(580.dp, 720.dp)
+                            } else {
+                                (config.screenWidthDp.dp - 28.dp).coerceAtMost(420.dp)
+                            }
+                            val cardH = if (isLandscape) {
+                                (config.screenHeightDp * 0.49f).dp.coerceIn(340.dp, 400.dp)
+                            } else {
+                                560.dp
+                            }
                             var dragOffsetY by remember { mutableStateOf(0f) }
 
                             Box(
@@ -440,35 +450,81 @@ fun BudsPopupOverlayContent(
                                         indication = null,
                                         onClick = { markInteraction() },
                                     )
-                                    .clip(RoundedCornerShape(28.dp))
-                                    .background(Color(0xE0111114))
+                                    .clip(RoundedCornerShape(30.dp))
+                                    .background(Color(0xE8131418))
                                     .border(
                                         width = 1.dp,
                                         brush = Brush.verticalGradient(
-                                            listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f)),
+                                            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f)),
                                         ),
-                                        shape = RoundedCornerShape(28.dp),
+                                        shape = RoundedCornerShape(30.dp),
                                     ),
                             ) {
-                                // CONTINUOUS 120 Hz AGSL halftone wave flowing behind & around the 3D earbuds
-                                HalftoneWaveBackdrop(
-                                    isConnected = true,
-                                    modifier = Modifier.fillMaxSize(),
-                                    dotPitch = 4.6.dp,
-                                )
-
                                 if (isLandscape) {
-                                    Row(modifier = Modifier.fillMaxSize()) {
-                                        // Left Column (52%, borderless): Continuous AGSL + SceneView 3D earbuds
-                                        Buds3DViewport(
-                                            isConnected = true,
-                                            customModelUri = customModelUri,
-                                            onInteract = markInteraction,
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    ) {
+                                        // Left Column (47%): Inner rounded frosted viewport card with continuous AGSL halftone wave + 3D model + green Connected pill
+                                        Box(
                                             modifier = Modifier
-                                                .weight(0.52f)
-                                                .fillMaxHeight(),
-                                        )
-                                        // Right Column (48%): Staggered Expressive controls
+                                                .weight(0.47f)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .background(Color(0xFF0E0F12))
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = Color.White.copy(alpha = 0.08f),
+                                                    shape = RoundedCornerShape(22.dp),
+                                                ),
+                                        ) {
+                                            HalftoneWaveBackdrop(
+                                                isConnected = true,
+                                                modifier = Modifier.fillMaxSize(),
+                                                dotPitch = 4.6.dp,
+                                            )
+                                            Buds3DViewport(
+                                                isConnected = true,
+                                                customModelUri = customModelUri,
+                                                onInteract = markInteraction,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(bottom = 26.dp),
+                                            )
+                                            // Sleek green Connected status pill at bottom center (matching demo video!)
+                                            Row(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .padding(bottom = 12.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(Color(0xFF102A20).copy(alpha = 0.88f))
+                                                    .border(
+                                                        width = 1.dp,
+                                                        color = Color(0xFF34D399).copy(alpha = 0.38f),
+                                                        shape = RoundedCornerShape(50),
+                                                    )
+                                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFF34D399)),
+                                                )
+                                                Text(
+                                                    text = "Connected",
+                                                    color = Color(0xFF6EE7B7),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                            }
+                                        }
+
+                                        // Right Column (53%): Staggered Expressive controls matching demo video
                                         PopupControlsColumn(
                                             telemetry = telemetry,
                                             codecBadge = codecBadge,
@@ -490,21 +546,54 @@ fun BudsPopupOverlayContent(
                                             onOpenSettings = onOpenSettings,
                                             onDismiss = onDismiss,
                                             modifier = Modifier
-                                                .weight(0.48f)
+                                                .weight(0.53f)
                                                 .fillMaxHeight()
-                                                .padding(end = 20.dp, top = 16.dp, bottom = 18.dp),
+                                                .padding(end = 6.dp, top = 4.dp, bottom = 8.dp),
                                         )
                                     }
                                 } else {
-                                    Column(modifier = Modifier.fillMaxSize()) {
-                                        Buds3DViewport(
-                                            isConnected = true,
-                                            customModelUri = customModelUri,
-                                            onInteract = markInteraction,
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .weight(0.46f),
-                                        )
+                                                .weight(0.46f)
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .background(Color(0xFF0E0F12))
+                                                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp)),
+                                        ) {
+                                            HalftoneWaveBackdrop(
+                                                isConnected = true,
+                                                modifier = Modifier.fillMaxSize(),
+                                                dotPitch = 4.6.dp,
+                                            )
+                                            Buds3DViewport(
+                                                isConnected = true,
+                                                customModelUri = customModelUri,
+                                                onInteract = markInteraction,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(bottom = 24.dp),
+                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .padding(bottom = 10.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(Color(0xFF102A20).copy(alpha = 0.88f))
+                                                    .border(1.dp, Color(0xFF34D399).copy(alpha = 0.38f), RoundedCornerShape(50))
+                                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF34D399)))
+                                                Text("Connected", color = Color(0xFF6EE7B7), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                            }
+                                        }
                                         PopupControlsColumn(
                                             telemetry = telemetry,
                                             codecBadge = codecBadge,
@@ -528,23 +617,45 @@ fun BudsPopupOverlayContent(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .weight(0.54f)
-                                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                                                .padding(horizontal = 4.dp, vertical = 2.dp),
                                         )
                                     }
                                 }
 
-                                // 2dp smart auto-dismiss hairline along bottom edge
+                                // 2.5dp smart auto-dismiss hairline along bottom edge with leading glowing dot
                                 if (autoDismissSeconds > 0) {
-                                    Box(
+                                    val remain = (1f - dismissProgress.value).coerceIn(0f, 1f)
+                                    val barColor = if (pausedByInteraction) Color(0xFF34D399).copy(alpha = 0.72f)
+                                    else Color.White.copy(alpha = 0.55f)
+                                    Canvas(
                                         modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .fillMaxWidth(1f - dismissProgress.value)
-                                            .height(2.dp)
-                                            .background(
-                                                if (pausedByInteraction) Color(0xFF34D399).copy(alpha = 0.55f)
-                                                else Color.White.copy(alpha = 0.45f),
-                                            ),
-                                    )
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 4.dp)
+                                            .height(6.dp),
+                                    ) {
+                                        val y = size.height * 0.5f
+                                        drawLine(
+                                            color = Color.White.copy(alpha = 0.10f),
+                                            start = Offset(0f, y),
+                                            end = Offset(size.width, y),
+                                            strokeWidth = 2.2.dp.toPx(),
+                                            cap = StrokeCap.Round,
+                                        )
+                                        val endX = size.width * remain
+                                        drawLine(
+                                            color = barColor,
+                                            start = Offset(0f, y),
+                                            end = Offset(endX, y),
+                                            strokeWidth = 2.5.dp.toPx(),
+                                            cap = StrokeCap.Round,
+                                        )
+                                        drawCircle(
+                                            color = if (pausedByInteraction) Color(0xFF6EE7B7) else Color.White,
+                                            radius = 3.dp.toPx(),
+                                            center = Offset(endX, y),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -823,19 +934,20 @@ fun BatteryGaugeRing(
         pct <= 30 -> Color(0xFFFBBF24)
         else -> Color(0xFF34D399)
     }
+    val subText = if (component != null) "$label $pct%" else "$label --%"
 
     Column(
-        modifier = modifier.alpha(if (isDocked) 0.68f else 1f),
+        modifier = modifier.alpha(if (isDocked) 0.70f else 1f),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(modifier = Modifier.size(60.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val stroke = 5.5.dp.toPx()
                 val inset = stroke * 0.5f
                 val arcSize = Size(size.width - stroke, size.height - stroke)
                 drawArc(
-                    color = Color.White.copy(alpha = 0.11f),
+                    color = Color.White.copy(alpha = 0.12f),
                     startAngle = -90f,
                     sweepAngle = 360f,
                     useCenter = false,
@@ -853,24 +965,51 @@ fun BatteryGaugeRing(
                     style = Stroke(width = stroke, cap = StrokeCap.Round),
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (component != null) "$pct" else "--",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (isCharging) {
+            if (label == "Case") {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Rounded.Bolt,
-                        contentDescription = "Charging",
-                        tint = Color(0xFF34D399),
-                        modifier = Modifier.size(12.dp),
+                        imageVector = if (isCharging) Icons.Rounded.Bolt else Icons.Rounded.BatteryFull,
+                        contentDescription = "Case battery",
+                        tint = arcColor,
+                        modifier = Modifier.size(22.dp),
                     )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    if (isCharging) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = "Charging",
+                            tint = Color(0xFF34D399),
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
                 }
             }
         }
-        Text(text = label, color = Color(0xFF9CA3AF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(
+            text = subText,
+            color = Color(0xFFD1D5DB),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
@@ -883,20 +1022,21 @@ fun ExpressiveAncSegmentedPill(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(Color.White.copy(alpha = 0.08f))
+            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         AncMode.entries.forEach { mode ->
             val isSelected = mode == selected
             val corner by animateDpAsState(
-                targetValue = if (isSelected) 16.dp else 10.dp,
+                targetValue = if (isSelected) 18.dp else 12.dp,
                 animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
                 label = "ancMorph_$mode",
             )
-            val bg = if (isSelected) Color(0xFFEAECEF) else Color.Transparent
-            val fg = if (isSelected) Color(0xFF111114) else Color(0xFFD1D5DB)
+            val bg = if (isSelected) Color(0xFFE7EAEF).copy(alpha = 0.92f) else Color.Transparent
+            val fg = if (isSelected) Color(0xFF111216) else Color(0xFFD1D5DB)
             val icon = when (mode) {
                 AncMode.ANC_ON -> Icons.Rounded.GraphicEq
                 AncMode.TRANSPARENCY -> Icons.Rounded.Hearing
@@ -914,7 +1054,7 @@ fun ExpressiveAncSegmentedPill(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(54.dp)
                     .clip(RoundedCornerShape(corner))
                     .background(bg)
                     .clickable { onSelect(mode) },
@@ -933,12 +1073,12 @@ fun ExpressiveAncSegmentedPill(
                         )
                     }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
-                    Text(mode.shortLabel, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+                    Text(mode.shortLabel, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

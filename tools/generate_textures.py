@@ -98,7 +98,7 @@ def make_cmf_lid_logo():
     ]
     pitch = 16
     dot_r = 6
-    ink = (118, 122, 128, 225)
+    ink = (156, 160, 168, 240)
     # CMF logo sits upper row
     y0 = 48
     x = 64
@@ -113,7 +113,7 @@ def make_cmf_lid_logo():
         font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", 40)
     except Exception:
         font = ImageFont.load_default()
-    d.text((64, 160), "by NOTHING", font=font, fill=(108, 112, 118, 200))
+    d.text((64, 160), "by NOTHING", font=font, fill=(138, 142, 150, 225))
     img.save(os.path.join(OUT, "cmf_lid_logo.png"))
 
 
@@ -133,8 +133,8 @@ def make_buds_2a_interior():
         "A": [" ### ", "#   #", "#   #", "#####", "#   #", "#   #", "#   #"],
     }
     pitch = 10
-    dot_r = 3.6
-    ink = (128, 133, 140, 225)
+    dot_r = 3.8
+    ink = (158, 163, 170, 240)
     x = 30
     y = 28
     for ch in "BUDS 2A":
@@ -149,7 +149,7 @@ def make_lid_regulatory():
     w, h = 512, 256
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    ink = (96, 100, 106, 120)
+    ink = (128, 132, 140, 155)
     try:
         font_sm = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 20)
         font_lg = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
@@ -157,7 +157,7 @@ def make_lid_regulatory():
         font_sm = ImageFont.load_default()
         font_lg = font_sm
     d.text((28, 22), "CMF Buds 2a  Model: B185", font=font_sm, fill=ink)
-    d.text((28, 52), "Input: 5V ⎓ 0.5A   Output: 5V ⎓ 0.2A", font=font_sm, fill=ink)
+    d.text((28, 52), "Input: 5V = 0.5A   Output: 5V = 0.2A", font=font_sm, fill=ink)
     d.text((28, 96), "K   ♻   △   CE   EAC", font=font_lg, fill=ink)
     d.rectangle((210, 152, 268, 212), outline=ink, width=3)
     d.text((223, 162), "8", font=font_lg, fill=ink)

@@ -1,7 +1,6 @@
 package com.cmfbuds2a.companion.popup
 
 import android.graphics.RuntimeShader
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Spacer
@@ -19,14 +18,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Continuous 120 Hz AGSL RuntimeShader halftone dot-matrix wave background.
- *
- * CRITICAL DESIGN:
- * - Frame-time state is read ONLY inside `Modifier.drawBehind` so Compose performs
- *   ZERO recompositions at 120 Hz.
- * - Never shuts off after connecting: gently softens intensity from `1.0f` (Connecting)
- *   to `0.62f` (Connected) so the luminous silver-white dot-matrix wave continues flowing
- *   continuously behind and around the 3D dark grey CMF Buds 2a.
+ * Continuous 120 Hz AGSL RuntimeShader sculptural 3D halftone dot-matrix wave backdrop.
+ * Inspired directly by the user's Screenrecorder halftone studies & demo video:
+ * - Organic flowing diagonal topographic ribbon crests in luminous silver-white dots.
+ * - Frame-time state is read ONLY inside `Modifier.drawBehind` for ZERO Compose recompositions at 120 Hz.
+ * - Never shuts off after connecting: gently softens intensity from `1.0f` (Connecting) to `0.68f`
+ *   (Connected) so the Dark Grey CMF Buds 2a float crisply above the living wave field.
  */
 private const val HALFTONE_WAVE_AGSL = """
 uniform float2 iResolution;
@@ -35,7 +32,7 @@ uniform float iPitchPx;
 uniform float iIntensity;
 
 half4 main(float2 fragCoord) {
-    float2 uv = fragCoord / max(iResolution, float2(1.0));
+    float2 res = max(iResolution, float2(1.0));
     float pitch = max(iPitchPx, 4.0);
 
     // Grid cell coordinates & centered local dot offset
@@ -44,35 +41,47 @@ half4 main(float2 fragCoord) {
     float2 delta = fragCoord - cellCenter;
     float dist = length(delta);
 
-    // Normalized cell position for smooth organic diagonal waves
-    float2 cUv = cellCenter / max(iResolution, float2(1.0));
+    // Normalized coordinates centered on viewport
+    float2 cUv = cellCenter / res;
+    float2 p = cUv - float2(0.5, 0.5);
 
-    // Dual diagonal interference waves + subtle radial breath around earbud hero center
-    float w1 = sin((cUv.x * 6.5 - cUv.y * 5.2) + iTime * 1.35);
-    float w2 = sin((cUv.x * 4.0 + cUv.y * 7.8) - iTime * 0.92);
-    float2 hero = cUv - float2(0.5, 0.48);
-    float r = length(hero * float2(1.15, 1.0));
-    float ripple = sin(r * 13.0 - iTime * 1.85);
+    // Organic domain warp simulating undulating 3D topographic cloth/ribbon mesh
+    float warpA = sin(cUv.x * 5.2 + iTime * 0.72) * 0.22;
+    float warpB = cos(cUv.y * 4.4 - iTime * 0.58) * 0.18;
+    float2 wUv = cUv + float2(warpB, warpA);
 
-    float wave = 0.5 + 0.5 * (0.45 * w1 + 0.30 * w2 + 0.25 * ripple);
-    wave = smoothstep(0.18, 0.95, wave);
+    // Layered sculptural diagonal wave ridges (sharp bright crests, deep dark troughs)
+    float ridge1 = sin((wUv.x * 6.8 - wUv.y * 5.4) + iTime * 1.15);
+    float ridge2 = sin((wUv.x * 3.6 + wUv.y * 7.2) - iTime * 0.85);
+    float ridge3 = cos((wUv.x * 9.5 + wUv.y * 3.1) + iTime * 0.62);
 
-    // Soft dark edge vignette so dots melt cleanly into the #111114 glassmorphic card
-    float vignette = 1.0 - smoothstep(0.24, 0.72, r);
-    // Keep hero silhouette luminous and crisp behind dark grey matte hardware
-    float centerGlow = exp(-r * r * 5.4) * 0.11 * iIntensity;
+    float elev = 0.5 + 0.5 * (0.48 * ridge1 + 0.34 * ridge2 + 0.18 * ridge3);
+    // Emphasize luminous topographic crests like a 3D dot-matrix wireframe sheet
+    float crest = pow(clamp(elev, 0.0, 1.0), 1.45);
+    float band = smoothstep(0.58, 0.96, elev);
 
-    float maxDotR = pitch * 0.36;
-    float dotR = maxDotR * (0.18 + 0.82 * wave) * (0.35 + 0.65 * vignette);
-    float aa = 1.0;
+    // Radial soft vignette that keeps corners velvety charcoal
+    float r = length(p * float2(1.08, 1.05));
+    float vignette = 1.0 - smoothstep(0.28, 0.74, r);
+
+    // Subtle cool-warm iridescent micro-edge glint along bright wave crests (seen in Screenrecorder)
+    float specShift = sin((cUv.x - cUv.y) * 8.0 + iTime * 0.9);
+    half3 tint = mix(
+        half3(0.84, 0.87, 0.93),
+        half3(0.92, 0.91, 0.89),
+        half(0.5 + 0.5 * specShift)
+    );
+
+    float maxDotR = pitch * 0.39;
+    float dotR = maxDotR * (0.14 + 0.86 * crest) * (0.38 + 0.62 * vignette);
+    float aa = 0.95;
     float dotMask = 1.0 - smoothstep(dotR - aa, dotR + aa, dist);
 
-    // Silver-white dot tint with soft cool-zinc specular shimmer
-    float alpha = dotMask * vignette * (0.10 + 0.38 * wave) * iIntensity;
-    half3 dotColor = half3(0.84, 0.86, 0.90);
-    half3 glowColor = half3(0.76, 0.79, 0.85);
-    half3 finalRgb = dotColor * alpha + glowColor * centerGlow;
-    float finalAlpha = clamp(alpha + centerGlow, 0.0, 0.65);
+    // Luminous backdrop haze strictly beneath crests so 3D dark grey buds pop dramatically
+    float centerGlow = exp(-r * r * 4.8) * 0.10 * iIntensity;
+    float alpha = dotMask * vignette * (0.08 + 0.44 * crest + 0.18 * band) * iIntensity;
+    half3 finalRgb = tint * alpha + half3(0.76, 0.80, 0.88) * centerGlow;
+    float finalAlpha = clamp(alpha + centerGlow, 0.0, 0.72);
 
     return half4(finalRgb, finalAlpha);
 }
@@ -101,7 +110,7 @@ fun Modifier.halftoneWaveShimmer(
     val pitchPx = with(density) { dotPitch.toPx() }
     val timeState = rememberContinuousFrameTimeSeconds()
     val intensityState = animateFloatAsState(
-        targetValue = if (isConnected) 0.64f else 1.0f,
+        targetValue = if (isConnected) 0.68f else 1.0f,
         animationSpec = spring(stiffness = 180f, dampingRatio = 0.85f),
         label = "halftoneIntensity",
     )

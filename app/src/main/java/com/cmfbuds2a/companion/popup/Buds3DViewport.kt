@@ -72,6 +72,8 @@ fun Buds3DViewport(
     val engine = rememberEngine()
     val modelLoader = rememberModelLoader(engine)
     val modelInstance = rememberModelInstance(modelLoader, modelPath)
+    val targetAnim = if (playIdle) "IdleHover" else if (isConnected) "OpenAndReveal" else null
+    var lastStartedAnim by remember { mutableStateOf<String?>(null) }
 
     Box(
         modifier = modifier
@@ -93,12 +95,12 @@ fun Buds3DViewport(
             ) {
                 ModelNode(
                     modelInstance = modelInstance,
-                    scaleToUnits = 1.0f,
+                    scaleToUnits = 1.05f,
                     autoAnimate = false,
                     apply = {
-                        val animName = if (playIdle) "IdleHover" else if (isConnected) "OpenAndReveal" else null
-                        if (animName != null) {
-                            playAnimation(animName, loop = playIdle)
+                        if (targetAnim != null && lastStartedAnim != targetAnim) {
+                            lastStartedAnim = targetAnim
+                            playAnimation(targetAnim, loop = playIdle)
                         }
                         rotation = io.github.sceneview.math.Rotation(
                             x = smoothPitch,
