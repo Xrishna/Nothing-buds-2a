@@ -44,6 +44,16 @@ data class AppSettings(
     val popupCompactOnFullscreen: Boolean = true,
     val customModelUri: String? = null,
     val perAppRulesRaw: String = "com.discord|Discord|KEEP|VOCALS|true;com.whatsapp|WhatsApp|KEEP|VOCALS|true;com.spotify.music|Spotify|AAC|DIRAC|false",
+    // Wave & Ripple Studio (v1.2.0)
+    val waveSequenceMode: String = WaveSequenceMode.ALT_MONO_PRISM.name,
+    val waveMonoEnabled: Boolean = true,
+    val wavePrismEnabled: Boolean = true,
+    val waveRippleIntervalMs: Int = 500,
+    val waveEdgeToEdgeEnabled: Boolean = true,
+    val waveDotStyle: String = WaveDotStyle.SILK_SQUARE.name,
+    val waveDotPitchDp: Float = 5.4f,
+    val wavePrismDispersion: Float = 1.0f,
+    val waveClimaxMode: String = WaveConnectedClimax.FOLLOW_LAST.name,
 ) {
     fun parsedRules(): List<PerAppRule> = perAppRulesRaw.split(";")
         .mapNotNull { entry ->
@@ -57,6 +67,18 @@ data class AppSettings(
         .map { it.trim().uppercase() }
         .filter { it.isNotEmpty() }
         .toSet()
+
+    fun waveConfig(): WaveSequenceConfig = WaveSequenceConfig(
+        mode = runCatching { WaveSequenceMode.valueOf(waveSequenceMode) }.getOrDefault(WaveSequenceMode.ALT_MONO_PRISM),
+        monoEnabled = waveMonoEnabled,
+        prismEnabled = wavePrismEnabled,
+        rippleIntervalMs = waveRippleIntervalMs,
+        edgeToEdgeEnabled = waveEdgeToEdgeEnabled,
+        dotStyle = runCatching { WaveDotStyle.valueOf(waveDotStyle) }.getOrDefault(WaveDotStyle.SILK_SQUARE),
+        dotPitchDp = waveDotPitchDp,
+        prismDispersion = wavePrismDispersion,
+        climaxMode = runCatching { WaveConnectedClimax.valueOf(waveClimaxMode) }.getOrDefault(WaveConnectedClimax.FOLLOW_LAST),
+    )
 }
 
 class AppPreferences(private val context: Context) {
@@ -83,11 +105,20 @@ class AppPreferences(private val context: Context) {
         val POPUP_COMPACT_FS = booleanPreferencesKey("popup_compact_fs")
         val CUSTOM_MODEL_URI = stringPreferencesKey("custom_model_uri")
         val PER_APP_RULES = stringPreferencesKey("per_app_rules")
+        val WAVE_SEQ_MODE = stringPreferencesKey("wave_seq_mode")
+        val WAVE_MONO_ENABLED = booleanPreferencesKey("wave_mono_enabled")
+        val WAVE_PRISM_ENABLED = booleanPreferencesKey("wave_prism_enabled")
+        val WAVE_INTERVAL_MS = intPreferencesKey("wave_interval_ms")
+        val WAVE_EDGE_TO_EDGE = booleanPreferencesKey("wave_edge_to_edge")
+        val WAVE_DOT_STYLE = stringPreferencesKey("wave_dot_style")
+        val WAVE_DOT_PITCH_DP = androidx.datastore.preferences.core.floatPreferencesKey("wave_dot_pitch_dp")
+        val WAVE_DISPERSION = androidx.datastore.preferences.core.floatPreferencesKey("wave_dispersion")
+        val WAVE_CLIMAX_MODE = stringPreferencesKey("wave_climax_mode")
     }
 
-    val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
+    private fun readSettings(p: Preferences): AppSettings {
         val def = AppSettings()
-        AppSettings(
+        return AppSettings(
             pairedMacAddress = p[Keys.PAIRED_MAC],
             companionAssociationId = p[Keys.ASSOC_ID] ?: def.companionAssociationId,
             acceptAnyValidB185Header = p[Keys.ACCEPT_ANY_HDR] ?: def.acceptAnyValidB185Header,
@@ -110,35 +141,23 @@ class AppPreferences(private val context: Context) {
             popupCompactOnFullscreen = p[Keys.POPUP_COMPACT_FS] ?: def.popupCompactOnFullscreen,
             customModelUri = p[Keys.CUSTOM_MODEL_URI],
             perAppRulesRaw = p[Keys.PER_APP_RULES] ?: def.perAppRulesRaw,
+            waveSequenceMode = p[Keys.WAVE_SEQ_MODE] ?: def.waveSequenceMode,
+            waveMonoEnabled = p[Keys.WAVE_MONO_ENABLED] ?: def.waveMonoEnabled,
+            wavePrismEnabled = p[Keys.WAVE_PRISM_ENABLED] ?: def.wavePrismEnabled,
+            waveRippleIntervalMs = p[Keys.WAVE_INTERVAL_MS] ?: def.waveRippleIntervalMs,
+            waveEdgeToEdgeEnabled = p[Keys.WAVE_EDGE_TO_EDGE] ?: def.waveEdgeToEdgeEnabled,
+            waveDotStyle = p[Keys.WAVE_DOT_STYLE] ?: def.waveDotStyle,
+            waveDotPitchDp = p[Keys.WAVE_DOT_PITCH_DP] ?: def.waveDotPitchDp,
+            wavePrismDispersion = p[Keys.WAVE_DISPERSION] ?: def.wavePrismDispersion,
+            waveClimaxMode = p[Keys.WAVE_CLIMAX_MODE] ?: def.waveClimaxMode,
         )
     }
 
+    val settings: Flow<AppSettings> = context.dataStore.data.map(::readSettings)
+
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         context.dataStore.edit { p ->
-            val current = AppSettings(
-                pairedMacAddress = p[Keys.PAIRED_MAC],
-                companionAssociationId = p[Keys.ASSOC_ID] ?: -1,
-                acceptAnyValidB185Header = p[Keys.ACCEPT_ANY_HDR] ?: true,
-                customModelIdAllowlist = p[Keys.MODEL_ALLOWLIST] ?: "70F8E3,ED5412,509CAE",
-                experimentalWritesEnabled = p[Keys.EXPERIMENTAL] ?: false,
-                nothingXConflictGuard = p[Keys.NOTHING_X_GUARD] ?: true,
-                bleFastPairScanEnabled = p[Keys.BLE_SCAN] ?: true,
-                idleShutoffEnabled = p[Keys.IDLE_ENABLED] ?: true,
-                idleShutoffMinutes = p[Keys.IDLE_MINUTES] ?: 15,
-                lowBatteryAncGuardEnabled = p[Keys.LOW_BAT_GUARD] ?: true,
-                lowBatteryAncThresholdPct = p[Keys.LOW_BAT_PCT] ?: 15,
-                walkAwayRssiAlertEnabled = p[Keys.WALK_AWAY] ?: false,
-                walkAwayRssiThresholdDbm = p[Keys.WALK_AWAY_DBM] ?: -82,
-                voipHfpLockEnabled = p[Keys.VOIP_LOCK] ?: false,
-                autoEqEnabled = p[Keys.AUTO_EQ] ?: false,
-                nightDialogueCompressorEnabled = p[Keys.NIGHT_COMP] ?: false,
-                conversationAwarenessEnabled = p[Keys.CONV_AWARE] ?: false,
-                liveUpdateNotificationEnabled = p[Keys.LIVE_UPDATE] ?: true,
-                popupAutoDismissSeconds = p[Keys.POPUP_DISMISS_S] ?: 5,
-                popupCompactOnFullscreen = p[Keys.POPUP_COMPACT_FS] ?: true,
-                customModelUri = p[Keys.CUSTOM_MODEL_URI],
-                perAppRulesRaw = p[Keys.PER_APP_RULES] ?: AppSettings().perAppRulesRaw,
-            )
+            val current = readSettings(p)
             val next = transform(current)
             next.pairedMacAddress?.let { p[Keys.PAIRED_MAC] = it } ?: p.remove(Keys.PAIRED_MAC)
             p[Keys.ASSOC_ID] = next.companionAssociationId
@@ -162,6 +181,15 @@ class AppPreferences(private val context: Context) {
             p[Keys.POPUP_COMPACT_FS] = next.popupCompactOnFullscreen
             next.customModelUri?.let { p[Keys.CUSTOM_MODEL_URI] = it } ?: p.remove(Keys.CUSTOM_MODEL_URI)
             p[Keys.PER_APP_RULES] = next.perAppRulesRaw
+            p[Keys.WAVE_SEQ_MODE] = next.waveSequenceMode
+            p[Keys.WAVE_MONO_ENABLED] = next.waveMonoEnabled
+            p[Keys.WAVE_PRISM_ENABLED] = next.wavePrismEnabled
+            p[Keys.WAVE_INTERVAL_MS] = next.waveRippleIntervalMs
+            p[Keys.WAVE_EDGE_TO_EDGE] = next.waveEdgeToEdgeEnabled
+            p[Keys.WAVE_DOT_STYLE] = next.waveDotStyle
+            p[Keys.WAVE_DOT_PITCH_DP] = next.waveDotPitchDp
+            p[Keys.WAVE_DISPERSION] = next.wavePrismDispersion
+            p[Keys.WAVE_CLIMAX_MODE] = next.waveClimaxMode
         }
     }
 }

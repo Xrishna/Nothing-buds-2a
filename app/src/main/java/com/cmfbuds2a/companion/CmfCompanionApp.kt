@@ -312,6 +312,7 @@ class CmfCompanionApp : Application() {
             autoDismissSeconds = currentSettings.popupAutoDismissSeconds,
             customModelUri = currentSettings.customModelUri,
             statusText = text,
+            waveConfig = currentSettings.waveConfig(),
         )
     }
 
@@ -329,6 +330,7 @@ class CmfCompanionApp : Application() {
             voipLocked = currentSettings.voipHfpLockEnabled,
             autoDismissSeconds = currentSettings.popupAutoDismissSeconds,
             customModelUri = currentSettings.customModelUri,
+            waveConfig = currentSettings.waveConfig(),
         )
     }
 
@@ -342,10 +344,10 @@ class CmfCompanionApp : Application() {
             return
         }
         appScope.launch {
-            showConnectingPill("Detecting CMF Buds 2a…")
-            delay(750)
+            showConnectingPill("Connecting…")
+            delay(1100)
             popupController.updateState(statusText = "Syncing B185…")
-            delay(650)
+            delay(1100)
             showConnectedPopup(compact = false)
         }
     }

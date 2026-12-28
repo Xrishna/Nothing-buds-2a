@@ -129,6 +129,8 @@ fun CompanionDashboardRoot(
     onExportLogsZip: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(DashboardTab.HOME) }
+    var simulatorVisible by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val config = LocalConfiguration.current
     val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE && config.screenWidthDp >= 720
 
@@ -143,9 +145,24 @@ fun CompanionDashboardRoot(
     val content: @Composable (Modifier) -> Unit = { mod ->
         Box(modifier = mod.background(ZincBg)) {
             when (activeTab) {
-                DashboardTab.HOME -> HomeScreen(app, telemetry, settings, rfTelemetry, ticks)
+                DashboardTab.HOME -> HomeScreen(
+                    app = app,
+                    telemetry = telemetry,
+                    settings = settings,
+                    rf = rfTelemetry,
+                    ticks = ticks,
+                    is3DRendering = !simulatorVisible,
+                    onSimulateFullSequence = { simulatorVisible = true },
+                )
                 DashboardTab.ANALYTICS -> AnalyticsScreen(telemetry, ticks)
-                DashboardTab.AUTOMATION -> AutomationScreen(app, settings, idleRemainingMs, shizukuStatus, onPickCustomGlb)
+                DashboardTab.AUTOMATION -> AutomationScreen(
+                    app = app,
+                    settings = settings,
+                    idleRemainingMs = idleRemainingMs,
+                    shizukuStatus = shizukuStatus,
+                    onPickCustomGlb = onPickCustomGlb,
+                    onSimulateFullSequence = { simulatorVisible = true },
+                )
                 DashboardTab.DIAGNOSTICS -> DiagnosticsScreen(
                     app = app,
                     telemetry = telemetry,
@@ -160,37 +177,56 @@ fun CompanionDashboardRoot(
         }
     }
 
-    if (isLandscape) {
-        Row(modifier = Modifier.fillMaxSize().background(ZincBg)) {
-            NavigationRail(
-                containerColor = Color(0xFF0E0F13),
-                modifier = Modifier.fillMaxHeight().padding(top = 18.dp),
-            ) {
-                Spacer(Modifier.height(12.dp))
-                DashboardTab.entries.forEach { tab ->
-                    NavigationRailItem(
-                        selected = activeTab == tab,
-                        onClick = { activeTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, fontSize = 11.sp) },
-                    )
+    Box(modifier = Modifier.fillMaxSize().background(ZincBg)) {
+        if (isLandscape) {
+            Row(modifier = Modifier.fillMaxSize().background(ZincBg)) {
+                NavigationRail(
+                    containerColor = Color(0xFF0E0F13),
+                    modifier = Modifier.fillMaxHeight().padding(top = 18.dp),
+                ) {
+                    Spacer(Modifier.height(12.dp))
+                    DashboardTab.entries.forEach { tab ->
+                        NavigationRailItem(
+                            selected = activeTab == tab,
+                            onClick = { activeTab = tab },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label, fontSize = 11.sp) },
+                        )
+                    }
+                }
+                content(Modifier.weight(1f).fillMaxHeight())
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize().background(ZincBg)) {
+                content(Modifier.weight(1f).fillMaxWidth())
+                NavigationBar(containerColor = Color(0xFF0E0F13)) {
+                    DashboardTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = activeTab == tab,
+                            onClick = { activeTab = tab },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label, fontSize = 11.sp) },
+                        )
+                    }
                 }
             }
-            content(Modifier.weight(1f).fillMaxHeight())
         }
-    } else {
-        Column(modifier = Modifier.fillMaxSize().background(ZincBg)) {
-            content(Modifier.weight(1f).fillMaxWidth())
-            NavigationBar(containerColor = Color(0xFF0E0F13)) {
-                DashboardTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = activeTab == tab,
-                        onClick = { activeTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, fontSize = 11.sp) },
-                    )
-                }
-            }
+
+        if (simulatorVisible) {
+            FullSequenceSimulatorOverlay(
+                telemetry = telemetry,
+                codecBadge = rfTelemetry.codecName,
+                voipLocked = settings.voipHfpLockEnabled,
+                customModelUri = settings.customModelUri,
+                waveConfig = settings.waveConfig(),
+                onAncSelected = { mode -> scope.launch { app.rfcommClient.setAnc(mode) } },
+                onToggleLowLatency = {
+                    val next = !telemetry.lowLatencyEnabled
+                    scope.launch { app.rfcommClient.setLowLatency(next) }
+                },
+                onToggleVoipLock = { app.toggleVoipLock(!settings.voipHfpLockEnabled) },
+                onClose = { simulatorVisible = false },
+            )
         }
     }
 }
@@ -202,10 +238,13 @@ private fun HomeScreen(
     settings: AppSettings,
     rf: RfTelemetry,
     ticks: List<BatteryTickEntity>,
+    is3DRendering: Boolean,
+    onSimulateFullSequence: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val config = LocalConfiguration.current
     val wide = config.screenWidthDp >= 720
+    val waveConfig = settings.waveConfig()
     val report = remember(ticks, telemetry.battery.lowestActiveBudPercent) {
         BatteryAnalyticsEngine.compute(ticks, telemetry.battery.lowestActiveBudPercent)
     }
@@ -220,11 +259,14 @@ private fun HomeScreen(
         ) {
             HalftoneWaveBackdrop(
                 isConnected = telemetry.linkState == LinkState.CONNECTED,
+                dotPitch = waveConfig.sanitizedPitchDp.dp,
+                waveConfig = waveConfig,
                 modifier = Modifier.fillMaxSize(),
             )
             Buds3DViewport(
                 isConnected = telemetry.linkState == LinkState.CONNECTED,
                 customModelUri = settings.customModelUri,
+                isRendering = is3DRendering,
                 modifier = Modifier.fillMaxSize(),
             )
             Row(
@@ -256,7 +298,12 @@ private fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text(telemetry.deviceName, color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = telemetry.deviceName,
+                        style = NothingWordmarkStyle,
+                        color = TextPrimary,
+                        fontSize = 20.sp,
+                    )
                     Text(
                         "FW ${telemetry.firmware ?: "1.0.1.60?"} · ID ${telemetry.modelId ?: "70F8E3?"}",
                         color = TextMuted,
@@ -265,15 +312,20 @@ private fun HomeScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { app.triggerDemoPopup(compact = true) }) {
-                        Text("Compact Pill", fontSize = 12.sp)
+                        Text("Compact Pill", fontSize = 11.5.sp)
+                    }
+                    FilledTonalButton(onClick = { app.triggerDemoPopup(compact = false) }) {
+                        Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Overlay", fontSize = 11.5.sp)
                     }
                     Button(
-                        onClick = { app.triggerDemoPopup(compact = false) },
+                        onClick = onSimulateFullSequence,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAECEF), contentColor = Color(0xFF111114)),
                     ) {
-                        Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Test Pop-up Now", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Simulate", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -554,6 +606,7 @@ private fun AutomationScreen(
     idleRemainingMs: Long,
     shizukuStatus: ShizukuStatus,
     onPickCustomGlb: () -> Unit,
+    onSimulateFullSequence: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -570,6 +623,12 @@ private fun AutomationScreen(
             "Shizuku UID 2000: ${shizukuStatus.name} (features degrade gracefully when stopped).",
             color = if (shizukuStatus == ShizukuStatus.READY) Emerald else TextMuted,
             fontSize = 12.sp,
+        )
+
+        WaveStudioCard(
+            app = app,
+            settings = settings,
+            onSimulateFullSequence = onSimulateFullSequence,
         )
 
         GlassCard {
