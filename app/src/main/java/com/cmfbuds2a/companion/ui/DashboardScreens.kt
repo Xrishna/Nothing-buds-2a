@@ -66,7 +66,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,6 +85,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -89,12 +93,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cmfbuds2a.companion.CmfCompanionApp
 import com.cmfbuds2a.companion.analytics.BatteryAnalyticsEngine
 import com.cmfbuds2a.companion.analytics.BatteryTickEntity
 import com.cmfbuds2a.companion.automation.AppSettings
+import com.cmfbuds2a.companion.automation.PermissionDeepLinks
+import com.cmfbuds2a.companion.automation.PermissionStatusSnapshot
 import com.cmfbuds2a.companion.automation.RfTelemetry
 import com.cmfbuds2a.companion.popup.BatteryGaugeRing
+import com.cmfbuds2a.companion.popup.BudSpotlight
 import com.cmfbuds2a.companion.popup.Buds3DViewport
 import com.cmfbuds2a.companion.popup.ExpressiveAncSegmentedPill
 import com.cmfbuds2a.companion.popup.HalftoneWaveBackdrop
@@ -249,17 +259,27 @@ private fun HomeScreen(
         BatteryAnalyticsEngine.compute(ticks, telemetry.battery.lowestActiveBudPercent)
     }
 
+    var lidOpen by remember { mutableStateOf(true) }
+    var spotlight by remember { mutableStateOf(BudSpotlight.NONE) }
+    val hasFocus = spotlight != BudSpotlight.NONE
+    val nonFocusAlpha by animateFloatAsState(
+        targetValue = if (hasFocus) 0.28f else 1f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
+        label = "homeDim",
+    )
+
     val heroCard: @Composable (Modifier) -> Unit = { mod ->
         Box(
             modifier = mod
-                .height(if (wide) 360.dp else 280.dp)
+                .height(if (wide) 380.dp else 300.dp)
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF111114))
+                .background(Color(0xFF060608))
                 .border(1.dp, ZincCardBorder, RoundedCornerShape(28.dp)),
         ) {
             HalftoneWaveBackdrop(
                 isConnected = telemetry.linkState == LinkState.CONNECTED,
                 dotPitch = waveConfig.sanitizedPitchDp.dp,
+                cornerRadius = 28.dp,
                 waveConfig = waveConfig,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -267,24 +287,33 @@ private fun HomeScreen(
                 isConnected = telemetry.linkState == LinkState.CONNECTED,
                 customModelUri = settings.customModelUri,
                 isRendering = is3DRendering,
+                lidOpen = lidOpen,
+                onLidToggle = { lidOpen = !lidOpen },
+                spotlight = spotlight,
+                onSpotlightChanged = { spotlight = it },
+                showDiagnosticsHint = true,
                 modifier = Modifier.fillMaxSize(),
             )
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(18.dp),
+                    .padding(18.dp)
+                    .graphicsLayer { alpha = nonFocusAlpha },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StatusPill(
-                    text = when (telemetry.linkState) {
-                        LinkState.CONNECTED -> "Connected · B185"
-                        LinkState.CONNECTING -> "Connecting…"
-                        LinkState.SYNCING -> "Syncing…"
-                        LinkState.ERROR -> "Link Error"
-                        LinkState.DISCONNECTED -> "Standby"
+                    text = when {
+                        spotlight == BudSpotlight.LEFT -> "Left Bud Focus"
+                        spotlight == BudSpotlight.RIGHT -> "Right Bud Focus"
+                        !lidOpen -> "Lid Closed"
+                        telemetry.linkState == LinkState.CONNECTED -> "Connected · B185"
+                        telemetry.linkState == LinkState.CONNECTING -> "Connecting…"
+                        telemetry.linkState == LinkState.SYNCING -> "Syncing…"
+                        telemetry.linkState == LinkState.ERROR -> "Link Error"
+                        else -> "Standby"
                     },
-                    color = if (telemetry.linkState == LinkState.CONNECTED) Emerald else Color(0xFF9CA3AF),
+                    color = if (telemetry.linkState == LinkState.CONNECTED || hasFocus) Emerald else Color(0xFF9CA3AF),
                 )
                 StatusPill(text = rf.badgeText, color = Color(0xFFD1D5DB))
                 rf.rssiDbm?.let { StatusPill(text = "$it dBm", color = if (it < -80) Color(0xFFFBBF24) else Emerald) }
@@ -293,7 +322,8 @@ private fun HomeScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(16.dp)
+                    .graphicsLayer { alpha = nonFocusAlpha },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -305,7 +335,7 @@ private fun HomeScreen(
                         fontSize = 20.sp,
                     )
                     Text(
-                        "FW ${telemetry.firmware ?: "1.0.1.60?"} · ID ${telemetry.modelId ?: "70F8E3?"}",
+                        "FW ${telemetry.firmware ?: "1.0.1.60?"} · Drag 360° · Tap bud / lid",
                         color = TextMuted,
                         fontSize = 11.sp,
                     )
@@ -333,19 +363,59 @@ private fun HomeScreen(
     }
 
     val controlsColumn: @Composable (Modifier) -> Unit = { mod ->
+        val leftAlpha by animateFloatAsState(
+            targetValue = if (spotlight == BudSpotlight.RIGHT) 0.22f else 1f,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
+            label = "homeLeftAlpha",
+        )
+        val rightAlpha by animateFloatAsState(
+            targetValue = if (spotlight == BudSpotlight.LEFT) 0.22f else 1f,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
+            label = "homeRightAlpha",
+        )
+        val caseAlpha by animateFloatAsState(
+            targetValue = if (hasFocus) 0.22f else 1f,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
+            label = "homeCaseAlpha",
+        )
+
         Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             GlassCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    BatteryGaugeRing("Left", telemetry.battery.left)
-                    BatteryGaugeRing("Right", telemetry.battery.right)
-                    BatteryGaugeRing("Case", telemetry.battery.case)
+                    BatteryGaugeRing(
+                        label = "L",
+                        component = telemetry.battery.left,
+                        highlighted = spotlight == BudSpotlight.LEFT,
+                        modifier = Modifier
+                            .graphicsLayer { alpha = leftAlpha }
+                            .clickable {
+                                spotlight = if (spotlight == BudSpotlight.LEFT) BudSpotlight.NONE else BudSpotlight.LEFT
+                            },
+                    )
+                    BatteryGaugeRing(
+                        label = "R",
+                        component = telemetry.battery.right,
+                        highlighted = spotlight == BudSpotlight.RIGHT,
+                        modifier = Modifier
+                            .graphicsLayer { alpha = rightAlpha }
+                            .clickable {
+                                spotlight = if (spotlight == BudSpotlight.RIGHT) BudSpotlight.NONE else BudSpotlight.RIGHT
+                            },
+                    )
+                    BatteryGaugeRing(
+                        label = "Case",
+                        component = telemetry.battery.case,
+                        modifier = Modifier.graphicsLayer { alpha = caseAlpha },
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = nonFocusAlpha },
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
@@ -730,8 +800,8 @@ private fun AutomationScreen(
                 color = TextMuted,
                 fontSize = 12.sp,
             )
-            OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
-                Text("Open Accessibility Settings", fontSize = 12.sp)
+            OutlinedButton(onClick = { PermissionDeepLinks.openAccessibilityChord(context) }) {
+                Text("Open Accessibility Settings (Auto-Highlight)", fontSize = 12.sp)
             }
         }
 
@@ -761,37 +831,94 @@ private fun DiagnosticsScreen(
     onExportLogsZip: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val overlayOk = Settings.canDrawOverlays(context)
-    val pm = context.getSystemService(PowerManager::class.java)
-    val batteryUnrestricted = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    var refreshTick by remember { mutableIntStateOf(0) }
+
+    // Automatically re-check ALL permissions & Shizuku every time the user returns from Settings!
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                app.shizukuBridge.refreshStatus()
+                refreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val permStatus = remember(refreshTick, settings.companionAssociationId, shizukuStatus) {
+        PermissionStatusSnapshot.capture(context, settings, shizukuStatus)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Setup & Packet Lab", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            Text("100% offline · Zero INTERNET permission · LogFox tag: CMFBuds2a_RFCOMM", color = TextMuted, fontSize = 12.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Setup & Packet Lab", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Auto-refreshes on return · Zero INTERNET permission · LogFox: CMFBuds2a_RFCOMM", color = TextMuted, fontSize = 12.sp)
+                }
+                FilledTonalButton(
+                    onClick = {
+                        app.shizukuBridge.refreshStatus()
+                        refreshTick++
+                    },
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Recheck", fontSize = 12.sp)
+                }
+            }
         }
 
         item {
             GlassCard {
                 Text("Guided Permissions & HyperOS Setup", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Each button jumps straight to the exact Settings row and highlights what to toggle.",
+                    color = TextMuted,
+                    fontSize = 11.5.sp,
+                )
                 Spacer(Modifier.height(8.dp))
-                CheckRow("Bluetooth & Notifications", true, onRequestPermissions)
-                CheckRow("Allow Restricted Settings → Display Over Other Apps", overlayOk) {
-                    context.startActivity(
-                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
-                    )
+                CheckRow("Bluetooth Connect & Scan", permStatus.bluetoothConnect && permStatus.bluetoothScan) {
+                    if (!permStatus.bluetoothConnect || !permStatus.bluetoothScan) onRequestPermissions()
+                    else PermissionDeepLinks.openAppInfoRestrictedSettings(context)
                 }
-                CheckRow("HyperOS Autostart & Unrestricted Battery", batteryUnrestricted) {
-                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                CheckRow("Notifications (Live Updates Pill)", permStatus.notifications) {
+                    if (!permStatus.notifications) onRequestPermissions()
+                    else PermissionDeepLinks.openAppNotifications(context)
                 }
-                CheckRow("Companion Device Presence (${settings.companionAssociationId})", settings.companionAssociationId >= 0, onStartCompanionPairing)
-                CheckRow("Shizuku UID 2000 (${shizukuStatus.name})", shizukuStatus == ShizukuStatus.READY) {
+                CheckRow("Allow Restricted Settings (App Info ⋮ menu)", permStatus.overlay) {
+                    PermissionDeepLinks.openAppInfoRestrictedSettings(context)
+                }
+                CheckRow("Display Over Other Apps (Floating Pop-up)", permStatus.overlay) {
+                    PermissionDeepLinks.openDisplayOverOtherApps(context)
+                }
+                CheckRow("Unrestricted Battery Optimization", permStatus.batteryUnrestricted) {
+                    PermissionDeepLinks.openUnrestrictedBattery(context)
+                }
+                CheckRow("HyperOS Autostart (Keep background alive)", permStatus.batteryUnrestricted) {
+                    PermissionDeepLinks.openHyperOsAutostart(context)
+                }
+                CheckRow("Usage Access (Per-App Codec/EQ Rules)", permStatus.usageAccess) {
+                    PermissionDeepLinks.openUsageAccess(context)
+                }
+                CheckRow("Volume Up+Down ANC Chord (Accessibility)", permStatus.accessibilityChord) {
+                    PermissionDeepLinks.openAccessibilityChord(context)
+                }
+                CheckRow("Companion Device Presence (ID ${settings.companionAssociationId})", permStatus.companionPresence, onStartCompanionPairing)
+                CheckRow("Shizuku UID 2000 (${shizukuStatus.name})", permStatus.shizukuReady) {
+                    app.shizukuBridge.refreshStatus()
                     app.shizukuBridge.requestPermission()
+                    refreshTick++
                 }
             }
         }

@@ -178,6 +178,7 @@ fun WaveStudioCard(
                     HalftoneWaveBackdrop(
                         isConnected = false,
                         dotPitch = waveConfig.sanitizedPitchDp.dp,
+                        cornerRadius = 18.dp,
                         waveConfig = waveConfig,
                         prismTargetOverride = waveConfig.resolveBackdropPrismFactor(activePreviewWave),
                         rippleBuffer = previewRipples,

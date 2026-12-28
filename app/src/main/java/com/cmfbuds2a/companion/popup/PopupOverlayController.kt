@@ -19,13 +19,9 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -82,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -113,26 +110,27 @@ import com.cmfbuds2a.companion.automation.WaveType
 import com.cmfbuds2a.companion.protocol.AncMode
 import com.cmfbuds2a.companion.protocol.BatteryComponent
 import com.cmfbuds2a.companion.protocol.BudsTelemetryState
+import com.cmfbuds2a.companion.ui.NothingPixelAccentFontFamily
 import com.cmfbuds2a.companion.ui.NothingWordmarkStyle
 import kotlinx.coroutines.delay
 
 enum class PopupPhase { HIDDEN, CONNECTING_PILL, CONNECTED_CARD, COMPACT_PILL }
 
-// Shared motion tokens following Emil Kowalski's motion philosophy (zero ease-in, zero scale(0)).
+// Material 3 Expressive spatial spring physics + strong ease-out (zero ease-in, zero scale(0)).
 private val EaseOutQuint = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-private val MorphContainerSpring = spring<androidx.compose.ui.geometry.Rect>(
-    dampingRatio = 0.78f,
+private val ExpressiveContainerSpring = spring<Rect>(
+    dampingRatio = 0.72f,
+    stiffness = 265f,
+)
+private val ExpressiveTitleSpring = spring<Rect>(
+    dampingRatio = 0.74f,
     stiffness = 285f,
 )
-private val MorphTitleSpring = spring<androidx.compose.ui.geometry.Rect>(
-    dampingRatio = 0.80f,
-    stiffness = 300f,
+private val ExpressiveDotSpring = spring<Rect>(
+    dampingRatio = 0.68f,
+    stiffness = 320f,
 )
 
-/**
- * WindowManager `TYPE_APPLICATION_OVERLAY` host for the centered Material 3 Expressive
- * CMF Buds 2a pop-up card, edge-to-edge Mono/Prism connecting ripples, and compact pill.
- */
 class PopupOverlayController(private val context: Context) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -261,7 +259,7 @@ class PopupOverlayController(private val context: Context) {
             gravity = Gravity.CENTER
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                blurBehindRadius = 28
+                blurBehindRadius = 32
             }
         }
 
@@ -298,21 +296,15 @@ class PopupOverlayController(private val context: Context) {
 }
 
 /**
- * Shared-Element Expressive Pop-up UI used identically by BOTH:
- * 1) The live `WindowManager` overlay on lid open / ACL connect.
- * 2) The in-app Start-to-Finish Simulator Modal (zero overlay permission needed to preview).
- *
- * Choreography Timeline (interruptible at any point):
- * - Connecting: Centered pill with pulsing wave indicator + `"Connecting..."` + Nothing `Doto`
- *   dot-matrix **`CMF Buds 2a`** underneath; edge-to-edge halftone ripples radiate outward from
- *   the pill borders every `rippleIntervalMs` (0.5 s default), alternating Mono Silver ↔ Prism.
- * - Connected Climax (`t = 0 ms`): Fires large high-amplitude climax ripple wave across the
- *   display while `SharedTransitionLayout` expands `popup_container` and flies `buds_title`
- *   into its final top-right header slot.
- * - Left Viewport (`t = 0..540 ms`): Brief calm optical bloom crest while living halftone shimmer
- *   softens to `0.68f` (never stops!), revealing the 3D Dark Grey CMF Buds 2a (`scale 0.93 -> 1.0`,
- *   playing `OpenAndReveal` -> `IdleHover`). Tap the viewport to spawn live ripples.
- * - Right Column (`t = 0..320 ms`): One clean overlapping wave (`Header -> Battery -> Controls`).
+ * Grand Material 3 Expressive Pop-up UI shared identically between `WindowManager` overlay
+ * and the in-app Start-to-Finish Simulator Modal:
+ * - Bigger landscape tablet card (`~68% × 60%`, `720–880dp × 420–490dp`).
+ * - Extensive `SharedTransitionLayout` transitions (`popup_container`, `buds_title`, `status_dot`).
+ * - 1:1 `shimmer-reveal.html` connecting pill (3-dot spinner + wipe status text + `CMF Buds 2a`
+ *   in `Doto` font) radiating futuristic chromatic hex ripples edge-to-edge across the display.
+ * - `ShimmerRevealSweepOverlay` sweeping bright diagonal sparkling dots directly over the 3D buds!
+ * - Interactive 3D rig: full 360° orbit, tap case to close/open lid, tap Left/Right bud (or battery
+ *   ring!) to pop that bud forward and smoothly dim everything else except its related battery info!
  */
 @Composable
 fun BudsPopupOverlayContent(
@@ -349,14 +341,18 @@ fun BudsPopupOverlayContent(
     var emittedCount by remember(replayKey) { mutableIntStateOf(0) }
     var previousPhase by remember { mutableStateOf<PopupPhase?>(null) }
 
+    // Interactive 3D states inside popup
+    var lidOpen by remember(replayKey) { mutableStateOf(true) }
+    var spotlight by remember(replayKey) { mutableStateOf(BudSpotlight.NONE) }
+
     val bloomCrest = remember(replayKey) { Animatable(0f) }
+    val revealSweep = remember(replayKey) { Animatable(if (phase == PopupPhase.CONNECTED_CARD && previousPhase == null) 1f else 0f) }
     val budsRevealProgress = remember(replayKey) { Animatable(if (phase == PopupPhase.CONNECTED_CARD && previousPhase == null) 1f else 0f) }
 
     var pausedByInteraction by remember(replayKey) { mutableStateOf(false) }
     var lastTouchMs by remember { mutableLongStateOf(0L) }
     val dismissProgress = remember(replayKey) { Animatable(0f) }
 
-    // Emit connecting ripples from pill borders outward every `rippleIntervalMs` (default 500ms).
     AutoRippleEmitter(
         isEmitting = phase == PopupPhase.CONNECTING_PILL && waveConfig.edgeToEdgeEnabled && !reducedMotion,
         waveConfig = waveConfig,
@@ -369,7 +365,7 @@ fun BudsPopupOverlayContent(
         },
     )
 
-    // Trigger large climax ripple wave + optical bloom crest + 3D reveal on Connected climax!
+    // Climax shockwave + diagonal sparkling shimmer-reveal sweep directly over the 3D buds!
     LaunchedEffect(phase, replayKey) {
         val prev = previousPhase
         previousPhase = phase
@@ -394,36 +390,45 @@ fun BudsPopupOverlayContent(
                     )
                     onWaveEvent("Climax Wave · ${climax.shortLabel}")
                 }
-                // Brief optical bloom crest washing behind the 3D buds reveal
                 bloomCrest.snapTo(0f)
-                bloomCrest.animateTo(0.85f, tween(170, easing = EaseOutQuint))
-                bloomCrest.animateTo(0f, tween(620, easing = EaseOutQuint))
+                bloomCrest.animateTo(0.88f, tween(180, easing = EaseOutQuint))
+                bloomCrest.animateTo(0f, tween(680, easing = EaseOutQuint))
             }
         } else if (phase == PopupPhase.CONNECTING_PILL) {
             budsRevealProgress.snapTo(0f)
+            revealSweep.snapTo(0f)
             bloomCrest.snapTo(0f)
+            spotlight = BudSpotlight.NONE
+            lidOpen = true
         }
     }
 
-    // Position-, shape-, origin- & content-aware 3D reveal slightly after climax crest opens
     LaunchedEffect(phase, replayKey) {
         if (phase == PopupPhase.CONNECTED_CARD) {
             if (reducedMotion) {
                 budsRevealProgress.snapTo(1f)
+                revealSweep.snapTo(1f)
             } else {
-                budsRevealProgress.snapTo(0f)
-                delay(70)
-                budsRevealProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 480, easing = EaseOutQuint),
-                )
+                budsRevealProgress.snapTo(0.05f)
+                revealSweep.snapTo(0f)
+                // Launch the buds scale-in and shimmer-reveal sparkling sweep together!
+                delay(40)
+                budsRevealProgress.animateTo(1f, tween(520, easing = EaseOutQuint))
             }
         }
     }
 
-    // 2.5dp smart auto-dismiss progress hairline (pauses on any touch/click/hover)
-    LaunchedEffect(phase, pausedByInteraction, pauseAutoDismiss, lastTouchMs, autoDismissSeconds, replayKey) {
-        if (phase != PopupPhase.CONNECTED_CARD || autoDismissSeconds <= 0 || pauseAutoDismiss) {
+    LaunchedEffect(phase, replayKey) {
+        if (phase == PopupPhase.CONNECTED_CARD && !reducedMotion) {
+            revealSweep.snapTo(0f)
+            delay(30)
+            revealSweep.animateTo(1f, tween(860, easing = EaseOutQuint))
+        }
+    }
+
+    // Auto-dismiss pauses on any interaction OR while inspecting a spotlighted earbud
+    LaunchedEffect(phase, pausedByInteraction, pauseAutoDismiss, spotlight, lastTouchMs, autoDismissSeconds, replayKey) {
+        if (phase != PopupPhase.CONNECTED_CARD || autoDismissSeconds <= 0 || pauseAutoDismiss || spotlight != BudSpotlight.NONE) {
             if (phase != PopupPhase.CONNECTED_CARD) dismissProgress.snapTo(0f)
             return@LaunchedEffect
         }
@@ -438,8 +443,8 @@ fun BudsPopupOverlayContent(
 
     val scrimAlpha by animateFloatAsState(
         targetValue = when (phase) {
-            PopupPhase.CONNECTING_PILL -> 0.56f
-            PopupPhase.CONNECTED_CARD -> 0.48f
+            PopupPhase.CONNECTING_PILL -> 0.62f
+            PopupPhase.CONNECTED_CARD -> if (spotlight != BudSpotlight.NONE) 0.72f else 0.52f
             else -> 0f
         },
         animationSpec = if (reducedMotion) tween(140) else spring(stiffness = Spring.StiffnessLow),
@@ -462,12 +467,13 @@ fun BudsPopupOverlayContent(
                     Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onDismiss,
+                        onClick = {
+                            if (spotlight != BudSpotlight.NONE) spotlight = BudSpotlight.NONE else onDismiss()
+                        },
                     )
                 } else Modifier,
             ),
     ) {
-        // Fullscreen edge-to-edge halftone ripple field behind the connecting pill & climax morph
         if (waveConfig.edgeToEdgeEnabled &&
             (phase == PopupPhase.CONNECTING_PILL || phase == PopupPhase.CONNECTED_CARD)
         ) {
@@ -475,9 +481,9 @@ fun BudsPopupOverlayContent(
                 rippleBuffer = edgeRippleBuffer,
                 frameTimeState = frameTimeState,
                 waveConfig = waveConfig,
-                originHalfWidth = 138.dp,
-                originHalfHeight = 46.dp,
-                originCornerRadius = 30.dp,
+                originHalfWidth = 148.dp,
+                originHalfHeight = 52.dp,
+                originCornerRadius = 32.dp,
                 dotPitch = waveConfig.sanitizedPitchDp.dp,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -511,17 +517,22 @@ fun BudsPopupOverlayContent(
                                     .sharedBounds(
                                         sharedContentState = rememberSharedContentState("popup_container"),
                                         animatedVisibilityScope = this@AnimatedContent,
-                                        boundsTransform = { _, _ -> MorphContainerSpring },
+                                        boundsTransform = { _, _ -> ExpressiveContainerSpring },
                                     )
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
-                                        onClick = { /* Keep open while connecting; tap outside cancels */ },
+                                        onClick = {},
                                     ),
                                 titleModifier = Modifier.sharedBounds(
                                     sharedContentState = rememberSharedContentState("buds_title"),
                                     animatedVisibilityScope = this@AnimatedContent,
-                                    boundsTransform = { _, _ -> MorphTitleSpring },
+                                    boundsTransform = { _, _ -> ExpressiveTitleSpring },
+                                ),
+                                dotModifier = Modifier.sharedBounds(
+                                    sharedContentState = rememberSharedContentState("status_dot"),
+                                    animatedVisibilityScope = this@AnimatedContent,
+                                    boundsTransform = { _, _ -> ExpressiveDotSpring },
                                 ),
                             )
                         }
@@ -554,15 +565,16 @@ fun BudsPopupOverlayContent(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
                         ) {
+                            // Bigger, grander tablet card giving the 3D buds room to shine!
                             val cardW = if (isLandscape) {
-                                (config.screenWidthDp * 0.56f).dp.coerceIn(580.dp, 720.dp)
+                                (config.screenWidthDp * 0.68f).dp.coerceIn(720.dp, 880.dp)
                             } else {
-                                (config.screenWidthDp.dp - 28.dp).coerceAtMost(420.dp)
+                                (config.screenWidthDp.dp - 24.dp).coerceAtMost(460.dp)
                             }
                             val cardH = if (isLandscape) {
-                                (config.screenHeightDp * 0.49f).dp.coerceIn(340.dp, 400.dp)
+                                (config.screenHeightDp * 0.60f).dp.coerceIn(420.dp, 490.dp)
                             } else {
-                                560.dp
+                                630.dp
                             }
                             var dragOffsetY by remember { mutableStateOf(0f) }
 
@@ -570,28 +582,24 @@ fun BudsPopupOverlayContent(
                                 modifier = Modifier
                                     .width(cardW)
                                     .height(cardH)
-                                    .graphicsLayer {
-                                        translationY = dragOffsetY * 0.55f
-                                    }
+                                    .graphicsLayer { translationY = dragOffsetY * 0.55f }
                                     .sharedBounds(
                                         sharedContentState = rememberSharedContentState("popup_container"),
                                         animatedVisibilityScope = this@AnimatedContent,
-                                        boundsTransform = { _, _ -> MorphContainerSpring },
+                                        boundsTransform = { _, _ -> ExpressiveContainerSpring },
                                     )
                                     .pointerInput(Unit) {
                                         awaitPointerEventScope {
                                             while (true) {
                                                 val ev = awaitPointerEvent(PointerEventPass.Initial)
-                                                if (ev.changes.any { it.pressed }) {
-                                                    markInteraction()
-                                                }
+                                                if (ev.changes.any { it.pressed }) markInteraction()
                                             }
                                         }
                                     }
                                     .pointerInput(Unit) {
                                         detectVerticalDragGestures(
                                             onDragEnd = {
-                                                if (dragOffsetY > 90f) onDismiss()
+                                                if (dragOffsetY > 100f) onDismiss()
                                                 dragOffsetY = 0f
                                             },
                                             onDragCancel = { dragOffsetY = 0f },
@@ -606,34 +614,39 @@ fun BudsPopupOverlayContent(
                                         indication = null,
                                         onClick = { markInteraction() },
                                     )
-                                    .clip(RoundedCornerShape(30.dp))
-                                    .background(Color(0xEB121317))
+                                    .clip(RoundedCornerShape(34.dp))
+                                    .background(Color(0xEE101116))
                                     .border(
                                         width = 1.dp,
                                         brush = Brush.verticalGradient(
                                             listOf(
-                                                Color.White.copy(alpha = 0.24f),
-                                                Color.White.copy(alpha = 0.06f),
+                                                Color.White.copy(alpha = 0.25f),
+                                                Color.White.copy(alpha = 0.07f),
                                             ),
                                         ),
-                                        shape = RoundedCornerShape(30.dp),
+                                        shape = RoundedCornerShape(34.dp),
                                     ),
                             ) {
                                 val titleModifier = Modifier.sharedBounds(
                                     sharedContentState = rememberSharedContentState("buds_title"),
                                     animatedVisibilityScope = this@AnimatedContent,
-                                    boundsTransform = { _, _ -> MorphTitleSpring },
+                                    boundsTransform = { _, _ -> ExpressiveTitleSpring },
+                                )
+                                val dotModifier = Modifier.sharedBounds(
+                                    sharedContentState = rememberSharedContentState("status_dot"),
+                                    animatedVisibilityScope = this@AnimatedContent,
+                                    boundsTransform = { _, _ -> ExpressiveDotSpring },
                                 )
 
                                 val viewportCard: @Composable (Modifier) -> Unit = { mod ->
                                     Box(
                                         modifier = mod
-                                            .clip(RoundedCornerShape(22.dp))
-                                            .background(Color(0xFF0A0B0E))
+                                            .clip(RoundedCornerShape(26.dp))
+                                            .background(Color(0xFF060608))
                                             .border(
                                                 width = 1.dp,
-                                                color = Color.White.copy(alpha = 0.09f),
-                                                shape = RoundedCornerShape(22.dp),
+                                                color = Color.White.copy(alpha = 0.11f),
+                                                shape = RoundedCornerShape(26.dp),
                                             )
                                             .pointerInput(waveConfig, replayKey) {
                                                 detectTapGestures { pos ->
@@ -644,33 +657,46 @@ fun BudsPopupOverlayContent(
                                                         type = type,
                                                         x = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f),
                                                         y = (pos.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f),
-                                                        strength = 1.05f,
+                                                        strength = 1.0f,
                                                     )
                                                 }
                                             },
                                     ) {
-                                        // Continuous 120 Hz living halftone wave behind 3D buds (never shuts off!)
+                                        // 1:1 shimmer-reveal card background (always alive behind buds!)
                                         HalftoneWaveBackdrop(
                                             isConnected = true,
                                             dotPitch = waveConfig.sanitizedPitchDp.dp,
+                                            cornerRadius = 26.dp,
                                             waveConfig = waveConfig,
                                             prismTargetOverride = backdropPrismFactor,
                                             bloomCrest = bloomCrest.value,
                                             rippleBuffer = cardRippleBuffer,
                                             modifier = Modifier.fillMaxSize(),
                                         )
-                                        // Vulkan 3D Dark Grey CMF Buds 2a revealing from calm optical bloom
+                                        // Interactive Vulkan 3D CMF Buds 2a (always hovering, 360° orbit, tap lid/buds!)
                                         Buds3DViewport(
                                             isConnected = true,
                                             customModelUri = customModelUri,
                                             revealProgress = budsRevealProgress.value,
                                             replayKey = replayKey,
+                                            lidOpen = lidOpen,
+                                            onLidToggle = { lidOpen = !lidOpen },
+                                            spotlight = spotlight,
+                                            onSpotlightChanged = { spotlight = it },
+                                            showDiagnosticsHint = true,
                                             onInteract = markInteraction,
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .padding(bottom = 26.dp),
+                                                .padding(bottom = 34.dp),
                                         )
-                                        // Bottom emerald Connected status pill
+                                        // Diagonal sparkling shimmer-reveal sweep directly over the emerging 3D buds!
+                                        ShimmerRevealSweepOverlay(
+                                            progress = revealSweep.value,
+                                            prismFactor = backdropPrismFactor,
+                                            cornerRadius = 26.dp,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        // Interactive gesture hint / Connected status pill (shared status dot!)
                                         Row(
                                             modifier = Modifier
                                                 .align(Alignment.BottomCenter)
@@ -679,23 +705,32 @@ fun BudsPopupOverlayContent(
                                                 .background(Color(0xFF102A20).copy(alpha = 0.88f))
                                                 .border(
                                                     width = 1.dp,
-                                                    color = Color(0xFF34D399).copy(alpha = 0.38f),
+                                                    color = Color(0xFF34D399).copy(alpha = 0.40f),
                                                     shape = RoundedCornerShape(50),
                                                 )
-                                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                                                .clickable {
+                                                    markInteraction()
+                                                    if (spotlight != BudSpotlight.NONE) spotlight = BudSpotlight.NONE else lidOpen = !lidOpen
+                                                }
+                                                .padding(horizontal = 13.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
+                                                modifier = dotModifier
+                                                    .size(7.dp)
                                                     .clip(CircleShape)
                                                     .background(Color(0xFF34D399)),
                                             )
                                             Text(
-                                                text = "Connected",
+                                                text = when {
+                                                    spotlight == BudSpotlight.LEFT -> "Left Bud Focus · Tap to exit"
+                                                    spotlight == BudSpotlight.RIGHT -> "Right Bud Focus · Tap to exit"
+                                                    !lidOpen -> "Lid Closed · Tap case to open"
+                                                    else -> "Connected · Drag 360° · Tap bud / lid"
+                                                },
                                                 color = Color(0xFF6EE7B7),
-                                                fontSize = 11.sp,
+                                                fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.Medium,
                                             )
                                         }
@@ -706,12 +741,12 @@ fun BudsPopupOverlayContent(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .padding(14.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                            .padding(16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(20.dp),
                                     ) {
                                         viewportCard(
                                             Modifier
-                                                .weight(0.47f)
+                                                .weight(0.52f)
                                                 .fillMaxHeight(),
                                         )
                                         PopupControlsColumn(
@@ -720,6 +755,11 @@ fun BudsPopupOverlayContent(
                                             estRuntime = estRuntime,
                                             voipLocked = voipLocked,
                                             reducedMotion = reducedMotion,
+                                            spotlight = spotlight,
+                                            onSelectSpotlight = {
+                                                markInteraction()
+                                                spotlight = if (spotlight == it) BudSpotlight.NONE else it
+                                            },
                                             titleModifier = titleModifier,
                                             onAncSelected = {
                                                 markInteraction()
@@ -737,9 +777,9 @@ fun BudsPopupOverlayContent(
                                             onOpenSettings = onOpenSettings,
                                             onDismiss = onDismiss,
                                             modifier = Modifier
-                                                .weight(0.53f)
+                                                .weight(0.48f)
                                                 .fillMaxHeight()
-                                                .padding(end = 6.dp, top = 4.dp, bottom = 8.dp),
+                                                .padding(end = 6.dp, top = 6.dp, bottom = 10.dp),
                                         )
                                     }
                                 } else {
@@ -752,7 +792,7 @@ fun BudsPopupOverlayContent(
                                         viewportCard(
                                             Modifier
                                                 .fillMaxWidth()
-                                                .weight(0.46f),
+                                                .weight(0.50f),
                                         )
                                         PopupControlsColumn(
                                             telemetry = telemetry,
@@ -760,6 +800,11 @@ fun BudsPopupOverlayContent(
                                             estRuntime = estRuntime,
                                             voipLocked = voipLocked,
                                             reducedMotion = reducedMotion,
+                                            spotlight = spotlight,
+                                            onSelectSpotlight = {
+                                                markInteraction()
+                                                spotlight = if (spotlight == it) BudSpotlight.NONE else it
+                                            },
                                             titleModifier = titleModifier,
                                             onAncSelected = {
                                                 markInteraction()
@@ -778,14 +823,13 @@ fun BudsPopupOverlayContent(
                                             onDismiss = onDismiss,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .weight(0.54f)
+                                                .weight(0.50f)
                                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                                         )
                                     }
                                 }
 
-                                // 2.5dp smart auto-dismiss hairline with leading glowing dot
-                                if (autoDismissSeconds > 0 && !pauseAutoDismiss) {
+                                if (autoDismissSeconds > 0 && !pauseAutoDismiss && spotlight == BudSpotlight.NONE) {
                                     val remain = (1f - dismissProgress.value).coerceIn(0f, 1f)
                                     val barColor = if (pausedByInteraction) Color(0xFF34D399).copy(alpha = 0.72f)
                                     else Color.White.copy(alpha = 0.55f)
@@ -793,7 +837,7 @@ fun BudsPopupOverlayContent(
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
                                             .fillMaxWidth()
-                                            .padding(horizontal = 24.dp, vertical = 4.dp)
+                                            .padding(horizontal = 28.dp, vertical = 5.dp)
                                             .height(6.dp),
                                     ) {
                                         val y = size.height * 0.5f
@@ -831,8 +875,10 @@ fun BudsPopupOverlayContent(
 }
 
 /**
- * Centered connecting capsule radiating alternating Mono Silver / Prism ripples from its borders,
- * displaying `"Connecting..."` above **`CMF Buds 2a`** in classic Nothing `Doto` dot-matrix font.
+ * Centered connecting capsule mirroring `shimmer-reveal.html`:
+ * - 3-dot harmonic wave spinner + left-to-right gradient wipe status text.
+ * - **`CMF Buds 2a`** in classic Nothing `Doto` dot-matrix font directly beneath.
+ * - Radiates futuristic edge-to-edge ripples from its exact rounded border!
  */
 @Composable
 private fun ConnectingCenterPill(
@@ -843,17 +889,8 @@ private fun ConnectingCenterPill(
     prismTarget: Float,
     cardModifier: Modifier = Modifier,
     titleModifier: Modifier = Modifier,
+    dotModifier: Modifier = Modifier,
 ) {
-    val pulse = rememberInfiniteTransition(label = "connectPulse")
-    val dotAlpha by pulse.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(500, easing = EaseOutQuint),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulseDot",
-    )
     val accentColor = when (activeWaveType) {
         WaveType.PRISM -> Color(0xFF93C5FD)
         WaveType.MONO_SILVER -> Color(0xFFE5E7EB)
@@ -862,69 +899,61 @@ private fun ConnectingCenterPill(
 
     Box(
         modifier = cardModifier
-            .width(276.dp)
-            .height(92.dp)
-            .clip(RoundedCornerShape(30.dp))
-            .background(Color(0xEB101116))
+            .width(296.dp)
+            .height(104.dp)
+            .clip(RoundedCornerShape(32.dp))
+            .background(Color(0xEE0B0C10))
             .border(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
                     listOf(
-                        accentColor.copy(alpha = 0.44f),
-                        Color.White.copy(alpha = 0.12f),
+                        accentColor.copy(alpha = 0.48f),
+                        Color.White.copy(alpha = 0.14f),
                     ),
                 ),
-                shape = RoundedCornerShape(30.dp),
+                shape = RoundedCornerShape(32.dp),
             ),
         contentAlignment = Alignment.Center,
     ) {
-        // Soft live halftone backdrop breathing strictly inside the pill matching active wave optics
         if (waveConfig.hasAnyWaveEnabled) {
             HalftoneWaveBackdrop(
                 isConnected = false,
-                dotPitch = 4.5.dp,
+                dotPitch = 4.6.dp,
+                cornerRadius = 32.dp,
                 waveConfig = waveConfig,
                 prismTargetOverride = prismTarget,
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(0.32f),
+                    .alpha(0.42f),
             )
         }
         Column(
-            modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .graphicsLayer { alpha = dotAlpha }
+                    modifier = dotModifier
+                        .size(7.dp)
                         .clip(CircleShape)
                         .background(accentColor),
                 )
-                AnimatedContent(
-                    targetState = statusText,
-                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                    label = "connectingText",
-                ) { label ->
-                    Text(
-                        text = label,
-                        color = Color(0xFFD1D5DB),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.3.sp,
-                    )
-                }
+                ThreeDotWaveSpinner(accentColor = accentColor)
+                WipeStatusText(
+                    text = statusText,
+                    color = Color(0xFFE5E7EB),
+                    fontSize = 12.5.sp,
+                )
             }
             Text(
                 text = deviceName,
                 style = NothingWordmarkStyle,
                 color = Color.White,
-                fontSize = 19.sp,
+                fontSize = 20.sp,
                 maxLines = 1,
                 modifier = titleModifier,
             )
@@ -1000,6 +1029,8 @@ private fun PopupControlsColumn(
     estRuntime: String?,
     voipLocked: Boolean,
     reducedMotion: Boolean,
+    spotlight: BudSpotlight,
+    onSelectSpotlight: (BudSpotlight) -> Unit,
     titleModifier: Modifier,
     onAncSelected: (AncMode) -> Unit,
     onToggleLowLatency: () -> Unit,
@@ -1010,7 +1041,6 @@ private fun PopupControlsColumn(
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
-    // Single clean overlapping wave (total <= 320ms, never blocks taps!)
     var showBattery by remember { mutableStateOf(reducedMotion) }
     var showControls by remember { mutableStateOf(reducedMotion) }
 
@@ -1022,25 +1052,51 @@ private fun PopupControlsColumn(
         showControls = true
     }
 
+    val hasFocus = spotlight != BudSpotlight.NONE
+    val nonFocusAlpha by animateFloatAsState(
+        targetValue = if (hasFocus) 0.22f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
+        label = "nonFocusAlpha",
+    )
+    val leftAlpha by animateFloatAsState(
+        targetValue = if (spotlight == BudSpotlight.RIGHT) 0.20f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
+        label = "leftBatAlpha",
+    )
+    val rightAlpha by animateFloatAsState(
+        targetValue = if (spotlight == BudSpotlight.LEFT) 0.20f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
+        label = "rightBatAlpha",
+    )
+    val caseAlpha by animateFloatAsState(
+        targetValue = if (hasFocus) 0.20f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
+        label = "caseBatAlpha",
+    )
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Minimal Header — shared-element Nothing dot-matrix title arrives directly from Connecting pill!
+        // Minimal Header — dims smoothly when a single earbud is spotlighted
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer { alpha = nonFocusAlpha },
+            ) {
                 Text(
                     text = telemetry.deviceName,
                     style = NothingWordmarkStyle,
                     color = Color.White,
-                    fontSize = 18.sp,
+                    fontSize = 21.sp,
                     maxLines = 1,
                     modifier = titleModifier,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(5.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1049,49 +1105,129 @@ private fun PopupControlsColumn(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(Color.White.copy(alpha = 0.12f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
                     ) {
-                        Text(codecBadge, color = Color(0xFFE5E7EB), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        Text(codecBadge, color = Color(0xFFE5E7EB), fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
                     }
                     estRuntime?.let {
-                        Text("~$it left", color = Color(0xFF9CA3AF), fontSize = 11.sp)
+                        Text("~$it left", color = Color(0xFF9CA3AF), fontSize = 11.5.sp)
                     }
                 }
             }
-            IconButton(onClick = onOpenSettings, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Color(0xFFD1D5DB), modifier = Modifier.size(18.dp))
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier
+                    .size(34.dp)
+                    .graphicsLayer { alpha = nonFocusAlpha },
+            ) {
+                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Color(0xFFD1D5DB), modifier = Modifier.size(19.dp))
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFD1D5DB), modifier = Modifier.size(19.dp))
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .size(34.dp)
+                    .graphicsLayer { alpha = if (hasFocus) 0.68f else 1f },
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFD1D5DB), modifier = Modifier.size(20.dp))
             }
         }
 
-        // Battery Trio (L, R, Case) — subtle 8dp rise + spring-swept emerald arcs
+        // Battery Trio — tapping L or R battery ring ALSO triggers the 3D bud spotlight!
         AnimatedVisibility(
             visible = showBattery,
             enter = if (reducedMotion) fadeIn(tween(120))
-            else fadeIn(tween(200, easing = EaseOutQuint)) + slideInVertically(tween(220, easing = EaseOutQuint)) { 18 },
+            else fadeIn(tween(220, easing = EaseOutQuint)) + slideInVertically(tween(240, easing = EaseOutQuint)) { 18 },
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BatteryGaugeRing(label = "L", component = telemetry.battery.left)
-                BatteryGaugeRing(label = "R", component = telemetry.battery.right)
-                BatteryGaugeRing(label = "Case", component = telemetry.battery.case)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BatteryGaugeRing(
+                        label = "L",
+                        component = telemetry.battery.left,
+                        highlighted = spotlight == BudSpotlight.LEFT,
+                        modifier = Modifier
+                            .graphicsLayer { alpha = leftAlpha }
+                            .clickable { onSelectSpotlight(BudSpotlight.LEFT) },
+                    )
+                    BatteryGaugeRing(
+                        label = "R",
+                        component = telemetry.battery.right,
+                        highlighted = spotlight == BudSpotlight.RIGHT,
+                        modifier = Modifier
+                            .graphicsLayer { alpha = rightAlpha }
+                            .clickable { onSelectSpotlight(BudSpotlight.RIGHT) },
+                    )
+                    BatteryGaugeRing(
+                        label = "Case",
+                        component = telemetry.battery.case,
+                        modifier = Modifier.graphicsLayer { alpha = caseAlpha },
+                    )
+                }
+
+                // Focused single-earbud detail chip (stays 100% undimmed!)
+                AnimatedVisibility(
+                    visible = hasFocus,
+                    enter = fadeIn(tween(180)) + slideInVertically(tween(220, easing = EaseOutQuint)) { 10 },
+                    exit = fadeOut(tween(120)),
+                ) {
+                    val isLeft = spotlight == BudSpotlight.LEFT
+                    val comp = if (isLeft) telemetry.battery.left else telemetry.battery.right
+                    val label = if (isLeft) "LEFT EARBUD" else "RIGHT EARBUD"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF102A20).copy(alpha = 0.72f))
+                            .border(1.dp, Color(0xFF34D399).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                text = label,
+                                fontFamily = NothingPixelAccentFontFamily,
+                                color = Color(0xFF6EE7B7),
+                                fontSize = 10.sp,
+                            )
+                            Text(
+                                text = buildString {
+                                    append("${comp?.percent ?: "--"}%")
+                                    if (comp?.isCharging == true) append(" · Charging in case")
+                                    else append(" · Active · Touch Dimple Ready")
+                                },
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        Text(
+                            text = "Done",
+                            color = Color(0xFF6EE7B7),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable { onSelectSpotlight(spotlight) },
+                        )
+                    }
+                }
             }
         }
 
-        // Expressive Segmented Noise Control + Compact Action Chips
+        // Expressive Controls — dim smoothly when a single earbud is spotlighted
         AnimatedVisibility(
             visible = showControls,
             enter = if (reducedMotion) fadeIn(tween(120))
-            else fadeIn(tween(200, easing = EaseOutQuint)) + slideInVertically(tween(220, easing = EaseOutQuint)) { 20 },
+            else fadeIn(tween(220, easing = EaseOutQuint)) + slideInVertically(tween(240, easing = EaseOutQuint)) { 20 },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.graphicsLayer { alpha = nonFocusAlpha },
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 ExpressiveAncSegmentedPill(
                     selected = telemetry.ancMode,
                     onSelect = { mode ->
@@ -1145,14 +1281,20 @@ fun BatteryGaugeRing(
     label: String,
     component: BatteryComponent?,
     modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
 ) {
     val pct = component?.percent ?: 0
     val isCharging = component?.isCharging == true
     val isDocked = isCharging && label != "Case"
     val sweep by animateFloatAsState(
         targetValue = if (component != null) (pct / 100f) * 360f else 0f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 175f),
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = 175f),
         label = "batSweep_$label",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (highlighted) 1.14f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
+        label = "batScale_$label",
     )
     val arcColor = when {
         component == null -> Color(0xFF3F3F46)
@@ -1163,13 +1305,29 @@ fun BatteryGaugeRing(
     val subText = if (component != null) "$label $pct%" else "$label --%"
 
     Column(
-        modifier = modifier.alpha(if (isDocked) 0.70f else 1f),
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (highlighted) {
+                    Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFF102A20).copy(alpha = 0.45f))
+                        .border(1.dp, Color(0xFF34D399).copy(alpha = 0.60f), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                } else {
+                    Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                },
+            )
+            .alpha(if (isDocked && !highlighted) 0.70f else 1f),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(68.dp), contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val stroke = 5.5.dp.toPx()
+                val stroke = if (highlighted) 6.5.dp.toPx() else 5.5.dp.toPx()
                 val inset = stroke * 0.5f
                 val arcSize = Size(size.width - stroke, size.height - stroke)
                 drawArc(
@@ -1192,14 +1350,12 @@ fun BatteryGaugeRing(
                 )
             }
             if (label == "Case") {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isCharging) Icons.Rounded.Bolt else Icons.Rounded.BatteryFull,
-                        contentDescription = "Case battery",
-                        tint = arcColor,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+                Icon(
+                    imageVector = if (isCharging) Icons.Rounded.Bolt else Icons.Rounded.BatteryFull,
+                    contentDescription = "Case battery",
+                    tint = arcColor,
+                    modifier = Modifier.size(22.dp),
+                )
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1207,15 +1363,15 @@ fun BatteryGaugeRing(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White.copy(alpha = 0.14f)),
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (highlighted) Color(0xFF34D399).copy(alpha = 0.25f) else Color.White.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = label,
                             color = Color.White,
-                            fontSize = 12.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -1232,9 +1388,9 @@ fun BatteryGaugeRing(
         }
         Text(
             text = subText,
-            color = Color(0xFFD1D5DB),
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
+            color = if (highlighted) Color.White else Color(0xFFD1D5DB),
+            fontSize = 12.sp,
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
         )
     }
 }
@@ -1248,27 +1404,27 @@ fun ExpressiveAncSegmentedPill(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(24.dp))
+            .padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         AncMode.entries.forEach { mode ->
             val isSelected = mode == selected
             val interactionSource = remember { MutableInteractionSource() }
             val pressed by interactionSource.collectIsPressedAsState()
             val scale by animateFloatAsState(
-                targetValue = if (pressed) 0.96f else 1f,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
+                targetValue = if (pressed) 0.95f else 1f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
                 label = "ancPress_$mode",
             )
             val corner by animateDpAsState(
-                targetValue = if (isSelected) 18.dp else 12.dp,
-                animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f),
+                targetValue = if (isSelected) 20.dp else 12.dp,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
                 label = "ancMorph_$mode",
             )
-            val bg = if (isSelected) Color(0xFFE7EAEF).copy(alpha = 0.94f) else Color.Transparent
+            val bg = if (isSelected) Color(0xFFE7EAEF).copy(alpha = 0.95f) else Color.Transparent
             val fg = if (isSelected) Color(0xFF111216) else Color(0xFFD1D5DB)
             val icon = when (mode) {
                 AncMode.ANC_ON -> Icons.Rounded.GraphicEq
@@ -1287,7 +1443,7 @@ fun ExpressiveAncSegmentedPill(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(54.dp)
+                    .height(58.dp)
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
@@ -1318,8 +1474,8 @@ fun ExpressiveAncSegmentedPill(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-                    Text(mode.shortLabel, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(19.dp))
+                    Text(mode.shortLabel, color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1338,8 +1494,8 @@ private fun CompactActionChip(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
         label = "chipPress_$label",
     )
     val bg = when {
@@ -1359,14 +1515,14 @@ private fun CompactActionChip(
 
     Row(
         modifier = modifier
-            .height(34.dp)
+            .height(38.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1376,8 +1532,8 @@ private fun CompactActionChip(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(label, color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }

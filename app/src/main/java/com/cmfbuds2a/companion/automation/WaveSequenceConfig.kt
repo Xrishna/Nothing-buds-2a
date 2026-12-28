@@ -18,8 +18,8 @@ enum class WaveSequenceMode(val label: String, val shortLabel: String) {
 }
 
 enum class WaveDotStyle(val label: String, val shortLabel: String) {
-    SILK_SQUARE("Liquid Silk (Square Grid)", "Liquid Silk"),
-    HEX_MOIRE("Hexagonal Moiré", "Hex Moiré"),
+    SILK_SQUARE("Square Dot Grid", "Square Dots"),
+    HEX_MOIRE("Shimmer Hex (19.8°)", "Shimmer Hex"),
 }
 
 enum class WaveConnectedClimax(val label: String, val shortLabel: String) {
@@ -34,7 +34,7 @@ data class WaveSequenceConfig(
     val prismEnabled: Boolean = true,
     val rippleIntervalMs: Int = 500,
     val edgeToEdgeEnabled: Boolean = true,
-    val dotStyle: WaveDotStyle = WaveDotStyle.SILK_SQUARE,
+    val dotStyle: WaveDotStyle = WaveDotStyle.HEX_MOIRE,
     val dotPitchDp: Float = 5.4f,
     val prismDispersion: Float = 1.0f,
     val climaxMode: WaveConnectedClimax = WaveConnectedClimax.FOLLOW_LAST,

@@ -105,6 +105,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        (application as CmfCompanionApp).shizukuBridge.refreshStatus()
+    }
+
     private fun requestCorePermissions() {
         val perms = buildList {
             add(Manifest.permission.BLUETOOTH_CONNECT)
